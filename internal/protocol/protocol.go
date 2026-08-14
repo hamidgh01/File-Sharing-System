@@ -75,18 +75,18 @@ func writeHeader(w io.Writer, h Header) error {
 		return errors.New("protocol field too large")
 	}
 
-	var firstFixed26Bytes [26]byte
+	var firstFixed25Bytes [25]byte
 
-	copy(firstFixed26Bytes[0:4], MAGIC)
-	firstFixed26Bytes[4] = Version
-	firstFixed26Bytes[5] = byte(h.Cmd)
-	firstFixed26Bytes[6] = byte(h.CmdResult)
-	binary.BigEndian.PutUint64(firstFixed26Bytes[7:15], h.Offset)
-	binary.BigEndian.PutUint64(firstFixed26Bytes[15:23], h.Size)
-	firstFixed26Bytes[23] = uint8(fileNameLen)
-	firstFixed26Bytes[24] = uint8(messageLen)
+	copy(firstFixed25Bytes[0:4], MAGIC)
+	firstFixed25Bytes[4] = Version
+	firstFixed25Bytes[5] = byte(h.Cmd)
+	firstFixed25Bytes[6] = byte(h.CmdResult)
+	binary.BigEndian.PutUint64(firstFixed25Bytes[7:15], h.Offset)
+	binary.BigEndian.PutUint64(firstFixed25Bytes[15:23], h.Size)
+	firstFixed25Bytes[23] = uint8(fileNameLen)
+	firstFixed25Bytes[24] = uint8(messageLen)
 
-	if _, err := w.Write(firstFixed26Bytes[:]); err != nil {
+	if _, err := w.Write(firstFixed25Bytes[:]); err != nil {
 		return err
 	}
 
@@ -100,21 +100,21 @@ func writeHeader(w io.Writer, h Header) error {
 }
 
 func parseHeader(r io.Reader) (Header, error) {
-	var firstFixed26Bytes [26]byte
-	if _, err := io.ReadFull(r, firstFixed26Bytes[:]); err != nil {
+	var firstFixed25Bytes [25]byte
+	if _, err := io.ReadFull(r, firstFixed25Bytes[:]); err != nil {
 		return Header{}, err
 	}
 
-	if string(firstFixed26Bytes[0:4]) != MAGIC {
+	if string(firstFixed25Bytes[0:4]) != MAGIC {
 		return Header{}, errors.New("bad protocol magic")
 	}
 
-	if firstFixed26Bytes[4] != Version {
-		return Header{}, fmt.Errorf("unsupported protocol version %d", firstFixed26Bytes[4])
+	if firstFixed25Bytes[4] != Version {
+		return Header{}, fmt.Errorf("unsupported protocol version %d", firstFixed25Bytes[4])
 	}
 
-	fileNameLen := int(firstFixed26Bytes[23])
-	messageLen := int(firstFixed26Bytes[24])
+	fileNameLen := int(firstFixed25Bytes[23])
+	messageLen := int(firstFixed25Bytes[24])
 	if fileNameLen > maxFileNameLength || messageLen > maxMessageLength {
 		return Header{}, errors.New("protocol field too large")
 	}
@@ -131,10 +131,10 @@ func parseHeader(r io.Reader) (Header, error) {
 	h := Header{
 		magic:     MAGIC,
 		version:   Version,
-		Cmd:       Command(firstFixed26Bytes[5]),
-		CmdResult: CommandResult(firstFixed26Bytes[6]),
-		Offset:    binary.BigEndian.Uint64(firstFixed26Bytes[7:15]),
-		Size:      binary.BigEndian.Uint64(firstFixed26Bytes[15:23]),
+		Cmd:       Command(firstFixed25Bytes[5]),
+		CmdResult: CommandResult(firstFixed25Bytes[6]),
+		Offset:    binary.BigEndian.Uint64(firstFixed25Bytes[7:15]),
+		Size:      binary.BigEndian.Uint64(firstFixed25Bytes[15:23]),
 		FileName:  string(fileName),
 		Message:   string(message),
 	}
