@@ -5,6 +5,8 @@ import (
 	"log"
 
 	"github.com/hamidgh01/File-Sharing-System/config"
+	"github.com/hamidgh01/File-Sharing-System/internal/uploader"
+
 	"github.com/spf13/cobra"
 )
 
@@ -64,9 +66,8 @@ func runUploader(cmd *cobra.Command) {
 		log.Fatal("failed to load configurations:", err)
 	}
 
-	fmt.Printf("received flags:\n  host: %s\n  port: %d\n  config-path: %s\n", host, port, configFilePath)
-	fmt.Printf("configuration loaded successfully: %#v \n", cfg)
-	fmt.Println("upload server will init and run here...")
+	uploadServer := uploader.NewUploadServer(host, port, cfg)
+	uploadServer.ListenAndServe()
 }
 
 func lunchDownloader(cmd *cobra.Command) {
