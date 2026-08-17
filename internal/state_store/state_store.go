@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -64,11 +65,12 @@ func OpenStateStore(path string) (*StateStore, error) {
 		return nil, fmt.Errorf("error while creating table: %w", err)
 	}
 
+	log.Printf("state store opened successfully (path: '%s')\n", path)
 	return s, nil
 }
 
-func (s *StateStore) Close() error {
-	return s.db.Close()
+func (s *StateStore) Close() {
+	_ = s.db.Close()
 }
 
 func (s *StateStore) Upsert(state DownloadState) error {

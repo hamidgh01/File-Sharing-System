@@ -1,3 +1,4 @@
 shared_files_dir: ./shared_files
 download_dir: ./downloaded_files
 transfer_buf_size_kb: 64 # kilobyte
+state_store_path: dlStates.db

@@ -10,6 +10,7 @@ type Config struct {
 	SharedFilesDir    string `yaml:"shared_files_dir"`
 	DownloadDir       string `yaml:"download_dir"`
 	TransferBufSizeKB int    `yaml:"transfer_buf_size_kb"`
+	StateStorePath    string `yaml:"state_store_path"`
 }
 
 func Load(path string) (Config, error) {
@@ -22,6 +23,8 @@ func Load(path string) (Config, error) {
 	if err := yaml.Unmarshal(content, &cfg); err != nil {
 		return Config{}, err
 	}
+
+	// ToDo: add validation for all 4 fields
 
 	return cfg, nil
 }

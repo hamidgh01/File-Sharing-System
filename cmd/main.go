@@ -1,10 +1,11 @@
 package main
 
 import (
-	"fmt"
 	"log"
 
 	"github.com/hamidgh01/File-Sharing-System/config"
+	"github.com/hamidgh01/File-Sharing-System/internal/downloader"
+	"github.com/hamidgh01/File-Sharing-System/internal/state_store"
 	"github.com/hamidgh01/File-Sharing-System/internal/uploader"
 
 	"github.com/spf13/cobra"
@@ -50,20 +51,20 @@ var runCmd = &cobra.Command{
 func runUploader(cmd *cobra.Command) {
 	host, err := cmd.Flags().GetString("host")
 	if err != nil {
-		log.Fatal("failed to get --host flag:", err)
+		log.Fatal("failed to get --host flag: ", err)
 	}
 	port, err := cmd.Flags().GetInt("port")
 	if err != nil {
-		log.Fatal("failed to get --port flag:", err)
+		log.Fatal("failed to get --port flag: ", err)
 	}
 	configFilePath, err := cmd.Flags().GetString("config-path")
 	if err != nil {
-		log.Fatal("failed to get --config-path flag:", err)
+		log.Fatal("failed to get --config-path flag: ", err)
 	}
 
 	cfg, err := config.Load(configFilePath)
 	if err != nil {
-		log.Fatal("failed to load configurations:", err)
+		log.Fatal("failed to load configurations: ", err)
 	}
 
 	uploadServer := uploader.NewUploadServer(host, port, cfg)
@@ -73,14 +74,20 @@ func runUploader(cmd *cobra.Command) {
 func lunchDownloader(cmd *cobra.Command) {
 	configFilePath, err := cmd.Flags().GetString("config-path")
 	if err != nil {
-		log.Fatal("failed to get --config-path flag:", err)
+		log.Fatal("failed to get --config-path flag: ", err)
 	}
 
 	cfg, err := config.Load(configFilePath)
 	if err != nil {
-		log.Fatal("failed to load configurations:", err)
+		log.Fatal("failed to load configurations: ", err)
 	}
 
-	fmt.Printf("configuration loaded successfully: %#v \n", cfg)
-	fmt.Println("downloader engine will lunch here...")
+	stateDB, err := state_store.OpenStateStore(cfg.StateStorePath)
+	if err != nil {
+		log.Fatal("failed to open state store: ", err)
+	}
+	defer stateDB.Close()
+
+	downloaderEngine := downloader.NewDownloaderEngine(cfg, stateDB)
+	downloaderEngine.Lunch()
 }

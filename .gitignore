@@ -20,5 +20,6 @@ downloaded_files
 Znotes
 config.yml
 *.db
+*.sqlite*
 *.excalidraw
 *.drawio*
