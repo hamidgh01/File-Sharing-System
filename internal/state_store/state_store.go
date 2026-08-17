@@ -1,0 +1,160 @@
+package state_store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+type status string
+
+const (
+	StatusDownloading status = "Downloading"
+	StatusPaused      status = "Paused"
+	StatusCompleted   status = "Completed"
+)
+
+type DownloadState struct {
+	FileName     string
+	TotalSize    uint64
+	Downloaded   uint64
+	Status       status
+	LastModified time.Time
+}
+
+type StateStore struct {
+	db *sql.DB
+	mu sync.Mutex
+}
+
+func OpenStateStore(path string) (*StateStore, error) {
+	if dir := filepath.Dir(path); dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return nil, fmt.Errorf("error while making directory: %w", err)
+		}
+	}
+
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		return nil, fmt.Errorf("error while opening: %w", err)
+	}
+
+	if err := db.Ping(); err != nil {
+		return nil, fmt.Errorf("error while pinging: %w", err)
+	}
+
+	s := &StateStore{db: db}
+	_, err = db.Exec(`
+		CREATE TABLE IF NOT EXISTS download_states (
+			file_name TEXT PRIMARY KEY,
+			total_size INTEGER NOT NULL,
+			downloaded INTEGER NOT NULL,
+			status TEXT NOT NULL,
+			last_modified INTEGER NOT NULL
+		)`,
+	)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("error while creating table: %w", err)
+	}
+
+	return s, nil
+}
+
+func (s *StateStore) Close() error {
+	return s.db.Close()
+}
+
+func (s *StateStore) Upsert(state DownloadState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, err := s.db.Exec(
+		`INSERT INTO download_states (file_name, total_size, downloaded, status, last_modified)
+		VALUES(?, ?, ?, ?, ?)
+		ON CONFLICT(file_name) DO UPDATE SET
+			total_size=excluded.total_size,
+			downloaded=excluded.downloaded,
+			status=excluded.status,
+			last_modified=excluded.last_modified`,
+		state.FileName,
+		state.TotalSize,
+		state.Downloaded,
+		state.Status,
+		state.LastModified.Unix(),
+	)
+
+	return err
+}
+
+func (s *StateStore) Get(fileName string) (DownloadState, error) {
+	var dlState DownloadState
+	var unixTime int64
+
+	err := s.db.QueryRow(
+		`SELECT file_name, total_size, downloaded, status, last_modified
+		FROM download_states
+		WHERE file_name=?`,
+		fileName,
+	).Scan(
+		&dlState.FileName,
+		&dlState.TotalSize,
+		&dlState.Downloaded,
+		&dlState.Status,
+		&unixTime,
+	)
+
+	dlState.LastModified = time.Unix(unixTime, 0)
+
+	return dlState, err
+}
+
+func (s *StateStore) GetList() ([]DownloadState, error) {
+	rows, err := s.db.Query(
+		`SELECT file_name, total_size, downloaded, status, last_modified
+		FROM download_states
+		WHERE status != 'completed'
+		ORDER BY last_modified`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var dlStateList []DownloadState
+	for rows.Next() {
+		var st DownloadState
+		var unixTime int64
+
+		err := rows.Scan(
+			&st.FileName, &st.TotalSize, &st.Downloaded, &st.Status, &unixTime,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		st.LastModified = time.Unix(unixTime, 0)
+		dlStateList = append(dlStateList, st)
+	}
+
+	return dlStateList, rows.Err()
+}
+
+func (s *StateStore) Delete(fileName string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, err := s.db.Exec("DELETE FROM download_states WHERE file_name=?", fileName)
+
+	return err
+}
+
+func IsNotFound(err error) bool {
+	return errors.Is(err, sql.ErrNoRows)
+}

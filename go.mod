@@ -3,6 +3,7 @@ module github.com/hamidgh01/File-Sharing-System
 go 1.26.5
 
 require (
+	github.com/mattn/go-sqlite3 v1.14.49
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.4
 )
