@@ -2,6 +2,7 @@ package downloader
 
 import (
 	"fmt"
+	"strings"
 
 	store "github.com/hamidgh01/File-Sharing-System/internal/state_store"
 )
@@ -59,5 +60,46 @@ func (dlEngine *DownloaderEngine) listDownloads(flag string) {
 			"%-20s %6.1f%%  (%d/%d)  [%s]\n",
 			st.FileName, percent, st.Downloaded, st.TotalSize, st.Status,
 		)
+	}
+}
+
+func (dlEngine *DownloaderEngine) removeDownloads(args []string) {
+	var err error
+
+	switch args[0] {
+
+	case "-p", "--paused":
+		err = dlEngine.stateDB.DeleteGroup(store.StatusPaused)
+
+	case "-c", "--completed":
+		err = dlEngine.stateDB.DeleteGroup(store.StatusCompleted)
+
+	case "-a", "--all":
+		var sure string
+		fmt.Print("Dangerous!!! are you sure you want to delete every thing, (including currently downloading files)? [y,N] ")
+		fmt.Scanln(&sure)
+
+		if strings.ToLower(sure) == "yes" || strings.ToLower(sure) == "y" {
+			err = dlEngine.stateDB.DeleteGroup()
+		} else {
+			fmt.Println("Skipped removing all")
+		}
+
+	case "-f", "--file":
+		if len(args) < 2 {
+			fmt.Println("missing filename (e.g. rm -f myfile.ext / rm --file myfile.ext)")
+			return
+		}
+		err = dlEngine.stateDB.Delete(args[1])
+
+	default:
+		fmt.Printf("wrong usage. invalid flag for rm: %s \ntype 'help' for more details\n", args[0])
+		return
+	}
+
+	if err != nil {
+		fmt.Println("error:", err)
+	} else {
+		fmt.Println("Done")
 	}
 }

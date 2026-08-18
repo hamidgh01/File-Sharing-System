@@ -163,9 +163,36 @@ func (s *StateStore) GetList(status ...status) ([]DownloadState, error) {
 
 func (s *StateStore) Delete(fileName string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	result, err := s.db.Exec("DELETE FROM download_states WHERE file_name=?", fileName)
+	s.mu.Unlock()
 
-	_, err := s.db.Exec("DELETE FROM download_states WHERE file_name=?", fileName)
+	if err != nil {
+		return err
+	}
+
+	n, e := result.RowsAffected()
+	if e != nil {
+		return e
+	}
+	if n == 0 {
+		return fmt.Errorf("there is not any file as '%s' (nothing changed)", fileName)
+	}
+
+	return nil
+}
+
+func (s *StateStore) DeleteGroup(status ...status) error {
+	query := "DELETE FROM download_states"
+	var err error
+
+	s.mu.Lock()
+	if len(status) == 0 {
+		_, err = s.db.Exec(query) // -a , --all : delete everything
+	} else {
+		query = fmt.Sprint(query, " WHERE status = ?")
+		_, err = s.db.Exec(query, status[0])
+	}
+	s.mu.Unlock()
 
 	return err
 }

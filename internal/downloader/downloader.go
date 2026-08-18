@@ -42,8 +42,8 @@ func (dlEngine *DownloaderEngine) Lunch() {
 			break
 		}
 
-		parts := strings.Fields(input.Text())
-		if len(parts) == 0 {
+		parts := strings.SplitN(input.Text(), " ", 3)
+		if parts[0] == "" {
 			continue
 		}
 
@@ -70,7 +70,11 @@ func (dlEngine *DownloaderEngine) Lunch() {
 			}
 
 		case "rm":
-			fmt.Println("handle removing downloads")
+			if len(parts) < 2 {
+				fmt.Println("1 flag is required. type 'help' for more details")
+				continue
+			}
+			dlEngine.removeDownloads(parts[1:])
 
 		case "ls-files":
 			fmt.Println("handle listing remote files")
@@ -90,7 +94,7 @@ func (dlEngine *DownloaderEngine) Lunch() {
 			return
 
 		default:
-			fmt.Println("unknown command. type 'help' for commands")
+			fmt.Printf("unknown command: '%s'. type 'help' for commands\n", parts[0])
 		}
 	}
 
