@@ -1,6 +1,10 @@
 package downloader
 
-import "fmt"
+import (
+	"fmt"
+
+	store "github.com/hamidgh01/File-Sharing-System/internal/state_store"
+)
 
 var describeUtils = `help, h, ?              help for available utils of Downloader Engine
 connect <host:port>     connect to an upload server (e.g. connect 127.0.0.1:9000)
@@ -9,6 +13,7 @@ ls                      list downloads with their status
   -a --all              all downloads (default)
   -p --paused           just paused (half downloaded) downloads
   -c --completed        just completed downloads
+  -d --downloading      just currently downloading downloads
 rm                      remove downloads from downloads list (1 required flag)
   -a --all              all downloads
   -p --paused           just paused (half downloaded) downloads
@@ -23,4 +28,36 @@ exit, quit, q           exit from Downloader Engine
 
 func (dlEngine *DownloaderEngine) help() {
 	fmt.Println(describeUtils)
+}
+
+func (dlEngine *DownloaderEngine) listDownloads(flag string) {
+	var dlStates []store.DownloadState
+	var err error
+
+	switch flag {
+	case "-p", "--paused":
+		dlStates, err = dlEngine.stateDB.GetList(store.StatusPaused)
+	case "-c", "--completed":
+		dlStates, err = dlEngine.stateDB.GetList(store.StatusCompleted)
+	case "-d", "--downloading":
+		dlStates, err = dlEngine.stateDB.GetList(store.StatusDownloading)
+	default: // "" , "-a" , "--all" , "other wrong inputs"
+		dlStates, err = dlEngine.stateDB.GetList()
+	}
+
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+
+	for _, st := range dlStates {
+		percent := 0.0
+		if st.TotalSize > 0 {
+			percent = float64(st.Downloaded) * 100 / float64(st.TotalSize)
+		}
+		fmt.Printf(
+			"%-20s %6.1f%%  (%d/%d)  [%s]\n",
+			st.FileName, percent, st.Downloaded, st.TotalSize, st.Status,
+		)
+	}
 }

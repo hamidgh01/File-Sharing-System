@@ -63,7 +63,11 @@ func (dlEngine *DownloaderEngine) Lunch() {
 			dlEngine.disconnect()
 
 		case "ls":
-			fmt.Println("handle listing downloads")
+			if len(parts) == 1 {
+				dlEngine.listDownloads("")
+			} else {
+				dlEngine.listDownloads(parts[1])
+			}
 
 		case "rm":
 			fmt.Println("handle removing downloads")

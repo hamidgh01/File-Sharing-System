@@ -117,13 +117,26 @@ func (s *StateStore) Get(fileName string) (DownloadState, error) {
 	return dlState, err
 }
 
-func (s *StateStore) GetList() ([]DownloadState, error) {
-	rows, err := s.db.Query(
-		`SELECT file_name, total_size, downloaded, status, last_modified
-		FROM download_states
-		WHERE status != 'completed'
-		ORDER BY last_modified`,
-	)
+func (s *StateStore) GetList(status ...status) ([]DownloadState, error) {
+	var err error
+	var rows *sql.Rows
+
+	if len(status) == 0 {
+		rows, err = s.db.Query(
+			`SELECT file_name, total_size, downloaded, status, last_modified
+			FROM download_states
+			ORDER BY last_modified`,
+		)
+	} else {
+		rows, err = s.db.Query(
+			`SELECT file_name, total_size, downloaded, status, last_modified
+			FROM download_states
+			WHERE status = ?
+			ORDER BY last_modified`,
+			status[0],
+		)
+	}
+
 	if err != nil {
 		return nil, err
 	}
