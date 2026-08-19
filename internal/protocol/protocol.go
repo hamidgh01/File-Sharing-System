@@ -28,6 +28,8 @@ const (
 	CmdResNA CommandResult = iota // command result not applicable -> for request
 	CmdOK
 	CmdFailed
+	CmdFile
+	CmdDone
 )
 
 type Header struct {

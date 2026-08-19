@@ -125,7 +125,7 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 	}()
 
 	reader := bufio.NewReader(conn)
-	// writer := bufio.NewWriter(conn)
+	writer := bufio.NewWriter(conn)
 
 	for {
 		// 1. read and parse CFTP request Header
@@ -139,6 +139,8 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 			return
 		}
 
+		var operationErr error
+
 		// 2. respond to received CFTP request properly
 		switch requestH.Cmd {
 		case proto.CmdStartDL:
@@ -148,9 +150,23 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 		case proto.CmdResumeDL:
 			fmt.Println("----> handle resuming download <----")
 		case proto.CmdListFiles:
-			fmt.Println("----> handle sending the list of available files to download <----")
+			operationErr = s.listSharedFiles(writer)
 		default:
 			fmt.Println("----> send: cmd not supported <----")
+		}
+
+		if operationErr != nil {
+			writer.Reset(conn)
+			if err := s.sendFailureReport(writer, operationErr); err != nil {
+				log.Println(
+					"[CRITICAL] force close all connections and shutdown upload server due to fundamental system error:",
+					err.Error(),
+				)
+
+				syscall.Kill(os.Getegid(), syscall.SIGTERM)
+				return
+			}
+
 		}
 	}
 }

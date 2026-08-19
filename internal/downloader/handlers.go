@@ -1,9 +1,11 @@
 package downloader
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
+	proto "github.com/hamidgh01/File-Sharing-System/internal/protocol"
 	store "github.com/hamidgh01/File-Sharing-System/internal/state_store"
 )
 
@@ -102,4 +104,51 @@ func (dlEngine *DownloaderEngine) removeDownloads(args []string) {
 	} else {
 		fmt.Println("Done")
 	}
+}
+
+type RemoteFile struct {
+	Name string
+	Size int64
+}
+
+func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles() error {
+	if !dlEngine.connected() {
+		return errors.New("error: first you need to connect to an UploadServer...")
+	}
+
+	reqH := proto.NewCFTPHeader(proto.CmdListFiles, proto.CmdResNA, 0, 0, "", "")
+	if err := proto.Send(dlEngine.writer, reqH); err != nil {
+		return fmt.Errorf("error sending CFTP Header: %w", err)
+	}
+
+	if err := dlEngine.writer.Flush(); err != nil {
+		return fmt.Errorf("error flushing writer: %w", err)
+	}
+
+	var output []RemoteFile
+	for {
+		respH, err := proto.Recv(dlEngine.reader)
+		if err != nil {
+			return fmt.Errorf("error receiving CFTP Header: %w", err)
+		}
+
+		switch respH.CmdResult {
+		case proto.CmdFile:
+			output = append(output, RemoteFile{Name: respH.FileName, Size: int64(respH.Size)})
+			continue
+		case proto.CmdFailed:
+			return fmt.Errorf("server failed to respond. message: %s", respH.Message)
+		case proto.CmdDone:
+		default:
+			return fmt.Errorf("unexpected response cmdResult=%d", respH.CmdResult)
+		}
+
+		break
+	}
+
+	for _, file := range output {
+		fmt.Printf("%-40s %d bytes\n", file.Name, file.Size)
+	}
+
+	return nil
 }

@@ -77,7 +77,10 @@ func (dlEngine *DownloaderEngine) Lunch() {
 			dlEngine.removeDownloads(parts[1:])
 
 		case "ls-files":
-			fmt.Println("handle listing remote files")
+			err := dlEngine.listAccessibleRemoteFiles()
+			if err != nil {
+				fmt.Println(err.Error())
+			}
 
 		case "download", "resume":
 			fmt.Println("handle (start/resume) downloading files")
