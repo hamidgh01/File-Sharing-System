@@ -25,11 +25,12 @@ const (
 type CommandResult uint8
 
 const (
-	CmdResNA CommandResult = iota // command result not applicable -> for request
-	CmdOK
-	CmdFailed
-	CmdFile
-	CmdDone
+	ResNA CommandResult = iota // command result not applicable -> for request
+	OK
+	File
+	Done
+	ServerError
+	ClientError
 )
 
 type Header struct {

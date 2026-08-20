@@ -12,22 +12,8 @@ import (
 )
 
 var (
-	ErrSendingListOfSharedFiles = errors.New("failed send the list of accessible files")
+	ErrSendingListOfSharedFiles = errors.New("failed to send the list of accessible files")
 )
-
-func (s *UploadServer) sendFailureReport(w *bufio.Writer, err error) error {
-	err1 := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.CmdFailed, 0, 0, "", err.Error()))
-	if err1 != nil {
-		return err1
-	}
-
-	err2 := w.Flush()
-	if err2 == nil {
-		log.Println("[INFO] failure report sent successfully")
-	}
-
-	return err2
-}
 
 func (s *UploadServer) listSharedFiles(w *bufio.Writer) error {
 	entries, err := os.ReadDir(s.sharedFilesDir)
@@ -61,13 +47,13 @@ func (s *UploadServer) listSharedFiles(w *bufio.Writer) error {
 
 	sort.Slice(files, func(i, j int) bool { return files[i].name < files[j].name })
 	for _, f := range files {
-		if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.CmdFile, 0, uint64(f.size), f.name, "")); err != nil {
+		if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.File, 0, uint64(f.size), f.name, "")); err != nil {
 			log.Println("[ERROR] failed to send CFTP Header (CmdResult=CmdFile):", err.Error())
 			return ErrSendingListOfSharedFiles
 		}
 	}
 
-	if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.CmdDone, 0, 0, "", "")); err != nil {
+	if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.Done, 0, 0, "", "")); err != nil {
 		log.Println("[ERROR] failed to send CFTP Header (CmdResult=CmdDone):", err.Error())
 		return ErrSendingListOfSharedFiles
 	}

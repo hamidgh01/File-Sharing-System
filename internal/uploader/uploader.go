@@ -128,6 +128,12 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 	writer := bufio.NewWriter(conn)
 
 	for {
+		select {
+		case <-s.shutdownNotification:
+			return
+		default:
+		}
+
 		// 1. read and parse CFTP request Header
 		requestH, err := proto.Recv(reader)
 		if err != nil {
@@ -152,21 +158,15 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 		case proto.CmdListFiles:
 			operationErr = s.listSharedFiles(writer)
 		default:
-			fmt.Println("----> send: cmd not supported <----")
+			s.sendClientError(
+				writer,
+				fmt.Sprintf("requested command is not supported (cmd=%d)", requestH.Cmd),
+			)
 		}
 
 		if operationErr != nil {
 			writer.Reset(conn)
-			if err := s.sendFailureReport(writer, operationErr); err != nil {
-				log.Println(
-					"[CRITICAL] force close all connections and shutdown upload server due to fundamental system error:",
-					err.Error(),
-				)
-
-				syscall.Kill(os.Getegid(), syscall.SIGTERM)
-				return
-			}
-
+			s.sendServerError(writer, operationErr)
 		}
 	}
 }

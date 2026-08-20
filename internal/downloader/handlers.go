@@ -116,7 +116,7 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles() error {
 		return errors.New("error: first you need to connect to an UploadServer...")
 	}
 
-	reqH := proto.NewCFTPHeader(proto.CmdListFiles, proto.CmdResNA, 0, 0, "", "")
+	reqH := proto.NewCFTPHeader(proto.CmdListFiles, proto.ResNA, 0, 0, "", "")
 	if err := proto.Send(dlEngine.writer, reqH); err != nil {
 		return fmt.Errorf("error sending CFTP Header: %w", err)
 	}
@@ -133,12 +133,14 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles() error {
 		}
 
 		switch respH.CmdResult {
-		case proto.CmdFile:
+		case proto.File:
 			output = append(output, RemoteFile{Name: respH.FileName, Size: int64(respH.Size)})
 			continue
-		case proto.CmdFailed:
+		case proto.ClientError:
+			return fmt.Errorf("there is a client error: %s", respH.Message)
+		case proto.ServerError:
 			return fmt.Errorf("server failed to respond. message: %s", respH.Message)
-		case proto.CmdDone:
+		case proto.Done:
 		default:
 			return fmt.Errorf("unexpected response cmdResult=%d", respH.CmdResult)
 		}

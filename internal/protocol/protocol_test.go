@@ -6,8 +6,8 @@ import (
 )
 
 func Test_CFTPHeaderRoundTrip(t *testing.T) {
-	h1 := NewCFTPHeader(CmdListFiles, CmdResNA, 0, 10000000, "video.mp4", "")
-	h2 := NewCFTPHeader(CmdNA, CmdOK, 0, 0, "", "some message...")
+	h1 := NewCFTPHeader(CmdStartDL, ResNA, 0, 10000000, "video.mp4", "")
+	h2 := NewCFTPHeader(CmdNA, Done, 0, 0, "", "some message...")
 
 	assertRoundTripCorrectness(t, h1)
 	assertRoundTripCorrectness(t, h2)
