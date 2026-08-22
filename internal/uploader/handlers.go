@@ -48,13 +48,13 @@ func (s *UploadServer) listSharedFiles(w *bufio.Writer) error {
 	sort.Slice(files, func(i, j int) bool { return files[i].name < files[j].name })
 	for _, f := range files {
 		if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.File, 0, uint64(f.size), f.name, "")); err != nil {
-			log.Println("[ERROR] failed to send CFTP Header (CmdResult=CmdFile):", err.Error())
+			log.Println("[ERROR] failed to send CFTP Header (CmdResult=File):", err.Error())
 			return ErrSendingListOfSharedFiles
 		}
 	}
 
 	if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.Done, 0, 0, "", "")); err != nil {
-		log.Println("[ERROR] failed to send CFTP Header (CmdResult=CmdDone):", err.Error())
+		log.Println("[ERROR] failed to send CFTP Header (CmdResult=Done):", err.Error())
 		return ErrSendingListOfSharedFiles
 	}
 

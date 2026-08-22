@@ -1,8 +1,10 @@
 package downloader
 
 import (
-	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 
 	proto "github.com/hamidgh01/File-Sharing-System/internal/protocol"
@@ -22,15 +24,28 @@ rm                      remove downloads from downloads list (1 required flag)
   -p --paused           just paused (half downloaded) downloads
   -c --completed        just completed downloads
   -f --file <filename>  a specific file
-ls-files                list accessible files to download from upload server
-download                start downloading a file from upload server
-stop, pause             stop/pause downloading a file
-resume                  resume downloading a paused download
+ls-files <host:port>    ask an upload server to list its files to download
+download <filename>     start downloading a file from upload server
+stop/pause <filename>   stop/pause downloading a file
+resume <filename>       resume downloading a paused download
+clear                   clear the screen
 exit, quit, q           exit from Downloader Engine
 `
 
 func (dlEngine *DownloaderEngine) help() {
 	fmt.Println(describeUtils)
+}
+
+func (dlEngine *DownloaderEngine) clear() {
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/c", "cls")
+	} else {
+		cmd = exec.Command("clear")
+	}
+
+	cmd.Stdout = os.Stdout
+	_ = cmd.Run()
 }
 
 func (dlEngine *DownloaderEngine) listDownloads(flag string) {
@@ -111,25 +126,31 @@ type RemoteFile struct {
 	Size int64
 }
 
-func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles() error {
-	if !dlEngine.connected() {
-		return errors.New("error: first you need to connect to an UploadServer...")
+func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
+	reader, writer, conn, err := connect(addr)
+	if err != nil {
+		fmt.Println(err.Error())
+		return
 	}
+	defer disconnect(conn)
 
 	reqH := proto.NewCFTPHeader(proto.CmdListFiles, proto.ResNA, 0, 0, "", "")
-	if err := proto.Send(dlEngine.writer, reqH); err != nil {
-		return fmt.Errorf("error sending CFTP Header: %w", err)
+	if err := proto.Send(writer, reqH); err != nil {
+		fmt.Printf("error sending CFTP Header: %s \n", err.Error())
+		return
 	}
 
-	if err := dlEngine.writer.Flush(); err != nil {
-		return fmt.Errorf("error flushing writer: %w", err)
+	if err := writer.Flush(); err != nil {
+		fmt.Printf("error flushing writer: %s \n", err.Error())
+		return
 	}
 
 	var output []RemoteFile
 	for {
-		respH, err := proto.Recv(dlEngine.reader)
+		respH, err := proto.Recv(reader)
 		if err != nil {
-			return fmt.Errorf("error receiving CFTP Header: %w", err)
+			fmt.Printf("error receiving CFTP Header: %s \n", err.Error())
+			return
 		}
 
 		switch respH.CmdResult {
@@ -137,12 +158,15 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles() error {
 			output = append(output, RemoteFile{Name: respH.FileName, Size: int64(respH.Size)})
 			continue
 		case proto.ClientError:
-			return fmt.Errorf("there is a client error: %s", respH.Message)
+			fmt.Printf("there is a client error: %s \n", respH.Message)
+			return
 		case proto.ServerError:
-			return fmt.Errorf("server failed to respond. message: %s", respH.Message)
+			fmt.Printf("server failed to respond. message: %s \n", respH.Message)
+			return
 		case proto.Done:
 		default:
-			return fmt.Errorf("unexpected response cmdResult=%d", respH.CmdResult)
+			fmt.Printf("unexpected response cmdResult=%d \n", respH.CmdResult)
+			return
 		}
 
 		break
@@ -151,6 +175,4 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles() error {
 	for _, file := range output {
 		fmt.Printf("%-40s %d bytes\n", file.Name, file.Size)
 	}
-
-	return nil
 }
