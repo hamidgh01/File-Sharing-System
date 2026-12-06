@@ -5,31 +5,35 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 
 	proto "github.com/hamidgh01/File-Sharing-System/internal/protocol"
 	store "github.com/hamidgh01/File-Sharing-System/internal/state_store"
 )
 
-var describeUtils = `help, h, ?              help for available utils of Downloader Engine
-connect <host:port>     connect to an upload server (e.g. connect 127.0.0.1:9000)
-disconnect              disconnect from current connected upload server
-ls                      list downloads with their status
-  -a --all              all downloads (default)
-  -p --paused           just paused (half downloaded) downloads
-  -c --completed        just completed downloads
-  -d --downloading      just currently downloading downloads
-rm                      remove downloads from downloads list (1 required flag)
-  -a --all              all downloads
-  -p --paused           just paused (half downloaded) downloads
-  -c --completed        just completed downloads
-  -f --file <filename>  a specific file
-ls-files <host:port>    ask an upload server to list its files to download
-download <filename>     start downloading a file from upload server
-stop/pause <filename>   stop/pause downloading a file
-resume <filename>       resume downloading a paused download
-clear                   clear the screen
-exit, quit, q           exit from Downloader Engine
+var describeUtils = `Manage Downloader Engine:
+  help, h, ?          help for available utils of Downloader Engine
+  clear               clear the screen
+  exit, quit, q       exit from Downloader Engine
+
+Manage Downloads:
+  ls                  list downloads with their status
+    -a --all  (all downloads) (default)
+    -p --paused  (just paused downloads)
+    -c --completed  (just completed downloads)
+    -d --downloading  (just currently downloading downloads)
+  rm                  remove downloads from downloads list (1 required flag)
+    -a --all  (all downloads)
+    -p --paused  (just paused downloads)
+    -c --completed  (just completed downloads)
+    --id <id>  (a specific file (by id))
+
+Remote Commands:
+  ls-files <host:port>              ask an upload server to list its files to download
+  download <host:port> <filename>   start downloading a file from upload server
+  stop/pause <id>                   stop/pause downloading a file
+  resume <id>                       resume downloading a paused download
 `
 
 func (dlEngine *DownloaderEngine) help() {
@@ -74,8 +78,8 @@ func (dlEngine *DownloaderEngine) listDownloads(flag string) {
 			percent = float64(st.Downloaded) * 100 / float64(st.TotalSize)
 		}
 		fmt.Printf(
-			"%-20s %6.1f%%  (%d/%d)  [%s]\n",
-			st.FileName, percent, st.Downloaded, st.TotalSize, st.Status,
+			"%-8d %-30s %-22s %6.1f%%  (%d/%d)  [%s]\n",
+			st.ID, st.FileName, st.HostAddr, percent, st.Downloaded, st.TotalSize, st.Status,
 		)
 	}
 }
@@ -92,22 +96,27 @@ func (dlEngine *DownloaderEngine) removeDownloads(args []string) {
 		err = dlEngine.stateDB.DeleteGroup(store.StatusCompleted)
 
 	case "-a", "--all":
-		var sure string
-		fmt.Print("Dangerous!!! are you sure you want to delete every thing, (including currently downloading files)? [y,N] ")
-		fmt.Scanln(&sure)
-
-		if strings.ToLower(sure) == "yes" || strings.ToLower(sure) == "y" {
-			err = dlEngine.stateDB.DeleteGroup()
-		} else {
+		if sure := askForSure(
+			"Dangerous!!! are you sure you want to delete every thing, (including currently downloading files)? [y,N] ",
+		); !sure {
 			fmt.Println("Skipped removing all")
-		}
-
-	case "-f", "--file":
-		if len(args) < 2 {
-			fmt.Println("missing filename (e.g. rm -f myfile.ext / rm --file myfile.ext)")
 			return
 		}
-		err = dlEngine.stateDB.Delete(args[1])
+		err = dlEngine.stateDB.DeleteGroup()
+
+	case "--id":
+		if len(args) < 2 {
+			fmt.Println("missing id. usage: rm --id <id> (e.g. rm --id 123)")
+			return
+		}
+
+		var idInt int
+		idInt, err = strconv.Atoi(args[1])
+		if err != nil {
+			fmt.Printf("'%s' can't be an id. please enter a valid integer as id\n", args[1])
+			return
+		}
+		err = dlEngine.stateDB.Delete(idInt)
 
 	default:
 		fmt.Printf("wrong usage. invalid flag for rm: %s \ntype 'help' for more details\n", args[0])
@@ -175,4 +184,19 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
 	for _, file := range output {
 		fmt.Printf("%-40s %d bytes\n", file.Name, file.Size)
 	}
+}
+
+// --------------------------------------------
+
+func askForSure(question string) bool {
+	fmt.Print(question)
+
+	var sure string
+	fmt.Scanln(&sure)
+
+	if strings.ToLower(sure) == "yes" || strings.ToLower(sure) == "y" {
+		return true
+	}
+
+	return false
 }

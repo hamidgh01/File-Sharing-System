@@ -22,7 +22,9 @@ const (
 )
 
 type DownloadState struct {
+	ID           int
 	FileName     string
+	HostAddr     string
 	TotalSize    uint64
 	Downloaded   uint64
 	Status       status
@@ -53,11 +55,15 @@ func OpenStateStore(path string) (*StateStore, error) {
 	s := &StateStore{db: db}
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS download_states (
-			file_name TEXT PRIMARY KEY,
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			file_name TEXT NOT NULL,
+			host_addr TEXT NOT NULL,
 			total_size INTEGER NOT NULL,
 			downloaded INTEGER NOT NULL,
 			status TEXT NOT NULL,
-			last_modified INTEGER NOT NULL
+			last_modified INTEGER NOT NULL,
+
+			UNIQUE(file_name, host_addr)
 		)`,
 	)
 	if err != nil {
@@ -78,14 +84,15 @@ func (s *StateStore) Upsert(state DownloadState) error {
 	defer s.mu.Unlock()
 
 	_, err := s.db.Exec(
-		`INSERT INTO download_states (file_name, total_size, downloaded, status, last_modified)
-		VALUES(?, ?, ?, ?, ?)
-		ON CONFLICT(file_name) DO UPDATE SET
+		`INSERT INTO download_states (file_name, host_addr, total_size, downloaded, status, last_modified)
+		VALUES(?, ?, ?, ?, ?, ?)
+		ON CONFLICT(file_name, host_addr) DO UPDATE SET
 			total_size=excluded.total_size,
 			downloaded=excluded.downloaded,
 			status=excluded.status,
 			last_modified=excluded.last_modified`,
 		state.FileName,
+		state.HostAddr,
 		state.TotalSize,
 		state.Downloaded,
 		state.Status,
@@ -95,17 +102,19 @@ func (s *StateStore) Upsert(state DownloadState) error {
 	return err
 }
 
-func (s *StateStore) Get(fileName string) (DownloadState, error) {
+func (s *StateStore) Get(id int) (DownloadState, error) {
 	var dlState DownloadState
 	var unixTime int64
 
 	err := s.db.QueryRow(
-		`SELECT file_name, total_size, downloaded, status, last_modified
+		`SELECT id, file_name, host_addr, total_size, downloaded, status, last_modified
 		FROM download_states
-		WHERE file_name=?`,
-		fileName,
+		WHERE id=?`,
+		id,
 	).Scan(
+		&dlState.ID,
 		&dlState.FileName,
+		&dlState.HostAddr,
 		&dlState.TotalSize,
 		&dlState.Downloaded,
 		&dlState.Status,
@@ -117,19 +126,48 @@ func (s *StateStore) Get(fileName string) (DownloadState, error) {
 	return dlState, err
 }
 
+func (s *StateStore) GetIfExist(fileName, hostAddr string) (bool, DownloadState, error) {
+	var dlState DownloadState
+	var unixTime int64
+
+	err := s.db.QueryRow(
+		`SELECT id, file_name, host_addr, total_size, downloaded, status, last_modified
+		FROM download_states
+		WHERE file_name=? AND host_addr=?`,
+		fileName, hostAddr,
+	).Scan(
+		&dlState.ID,
+		&dlState.FileName,
+		&dlState.HostAddr,
+		&dlState.TotalSize,
+		&dlState.Downloaded,
+		&dlState.Status,
+		&unixTime,
+	)
+
+	if err == nil {
+		dlState.LastModified = time.Unix(unixTime, 0)
+		return true, dlState, nil
+	} else if IsNotFound(err) {
+		return false, dlState, nil
+	}
+	// else: there's an unknown error
+	return false, dlState, err
+}
+
 func (s *StateStore) GetList(status ...status) ([]DownloadState, error) {
 	var err error
 	var rows *sql.Rows
 
 	if len(status) == 0 {
 		rows, err = s.db.Query(
-			`SELECT file_name, total_size, downloaded, status, last_modified
+			`SELECT id, file_name, host_addr, total_size, downloaded, status, last_modified
 			FROM download_states
 			ORDER BY last_modified`,
 		)
 	} else {
 		rows, err = s.db.Query(
-			`SELECT file_name, total_size, downloaded, status, last_modified
+			`SELECT id, file_name, host_addr, total_size, downloaded, status, last_modified
 			FROM download_states
 			WHERE status = ?
 			ORDER BY last_modified`,
@@ -148,7 +186,13 @@ func (s *StateStore) GetList(status ...status) ([]DownloadState, error) {
 		var unixTime int64
 
 		err := rows.Scan(
-			&st.FileName, &st.TotalSize, &st.Downloaded, &st.Status, &unixTime,
+			&st.ID,
+			&st.FileName,
+			&st.HostAddr,
+			&st.TotalSize,
+			&st.Downloaded,
+			&st.Status,
+			&unixTime,
 		)
 		if err != nil {
 			return nil, err
@@ -161,9 +205,9 @@ func (s *StateStore) GetList(status ...status) ([]DownloadState, error) {
 	return dlStateList, rows.Err()
 }
 
-func (s *StateStore) Delete(fileName string) error {
+func (s *StateStore) Delete(id int) error {
 	s.mu.Lock()
-	result, err := s.db.Exec("DELETE FROM download_states WHERE file_name=?", fileName)
+	result, err := s.db.Exec("DELETE FROM download_states WHERE id=?", id)
 	s.mu.Unlock()
 
 	if err != nil {
@@ -175,7 +219,7 @@ func (s *StateStore) Delete(fileName string) error {
 		return e
 	}
 	if n == 0 {
-		return fmt.Errorf("there is not any file as '%s' (nothing changed)", fileName)
+		return fmt.Errorf("there is not any file with id=%d (nothing changed)", id)
 	}
 
 	return nil
