@@ -18,13 +18,7 @@ func (s *UploadServer) sendServerError(w *bufio.Writer, err error) {
 }
 
 func sendErrorReport(w *bufio.Writer, cmdRes proto.CommandResult, msg string) {
-	err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, cmdRes, 0, 0, "", msg))
-	if err != nil {
-		forceCloseAllConnectionsAndShutdown(err)
-		return
-	}
-
-	err = w.Flush()
+	err := sendResponse(w, proto.NewHeader(proto.CmdNA, cmdRes, 0, 0, "", msg))
 	if err != nil {
 		forceCloseAllConnectionsAndShutdown(err)
 		return

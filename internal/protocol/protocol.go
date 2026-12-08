@@ -22,16 +22,52 @@ const (
 	CmdListFiles
 )
 
+func (c Command) String() string {
+	switch c {
+	case CmdNA:
+		return "N/A"
+	case CmdStartDL:
+		return "START_DOWNLOAD"
+	case CmdPauseDL:
+		return "PAUSE_DOWNLOAD"
+	case CmdResumeDL:
+		return "RESUME_DOWNLOAD"
+	case CmdListFiles:
+		return "LIST_FILES"
+	default:
+		return "UNKNOWN"
+	}
+}
+
 type CommandResult uint8
 
 const (
 	ResNA CommandResult = iota // command result not applicable -> for request
-	OK
+	Ready
 	File
 	Done
 	ServerError
 	ClientError
 )
+
+func (cr CommandResult) String() string {
+	switch cr {
+	case ResNA:
+		return "N/A"
+	case Ready:
+		return "READY"
+	case File:
+		return "FILE"
+	case Done:
+		return "DONE"
+	case ServerError:
+		return "SERVER_ERROR"
+	case ClientError:
+		return "CLIENT_ERROR"
+	default:
+		return "UNKNOWN"
+	}
+}
 
 type Header struct {
 	magic          string        // 4 byte [0:4]   --> const = "CFTP"
@@ -46,7 +82,7 @@ type Header struct {
 	Message        string        // M byte [25+N:25+N+M]
 }
 
-func NewCFTPHeader(
+func NewHeader(
 	cmd Command, cmdResult CommandResult, offset, size uint64, fileName, message string,
 ) Header {
 	return Header{
@@ -68,7 +104,7 @@ var (
 	maxMessageLength  int = 255
 )
 
-func writeHeader(w io.Writer, h Header) error {
+func WriteHeader(w io.Writer, h Header) error {
 	fileName := []byte(h.FileName)
 	fileNameLen := len(fileName)
 	message := []byte(h.Message)
@@ -102,7 +138,7 @@ func writeHeader(w io.Writer, h Header) error {
 
 }
 
-func parseHeader(r io.Reader) (Header, error) {
+func ParseHeader(r io.Reader) (Header, error) {
 	var firstFixed25Bytes [25]byte
 	if _, err := io.ReadFull(r, firstFixed25Bytes[:]); err != nil {
 		return Header{}, err
@@ -146,6 +182,3 @@ func parseHeader(r io.Reader) (Header, error) {
 
 	return h, nil
 }
-
-func Send(w io.Writer, h Header) error { return writeHeader(w, h) }
-func Recv(r io.Reader) (Header, error) { return parseHeader(r) }

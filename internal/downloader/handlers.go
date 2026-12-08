@@ -132,7 +132,7 @@ func (dlEngine *DownloaderEngine) removeDownloads(args []string) {
 
 type RemoteFile struct {
 	Name string
-	Size int64
+	Size uint64
 }
 
 func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
@@ -143,38 +143,33 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
 	}
 	defer disconnect(conn)
 
-	reqH := proto.NewCFTPHeader(proto.CmdListFiles, proto.ResNA, 0, 0, "", "")
-	if err := proto.Send(writer, reqH); err != nil {
-		fmt.Printf("error sending CFTP Header: %s \n", err.Error())
-		return
-	}
-
-	if err := writer.Flush(); err != nil {
-		fmt.Printf("error flushing writer: %s \n", err.Error())
+	request := proto.NewHeader(proto.CmdListFiles, proto.ResNA, 0, 0, "", "")
+	if err := sendRequest(writer, request); err != nil {
+		fmt.Println("failed to send request.", err.Error())
 		return
 	}
 
 	var output []RemoteFile
 	for {
-		respH, err := proto.Recv(reader)
+		response, err := receiveResponse(reader)
 		if err != nil {
-			fmt.Printf("error receiving CFTP Header: %s \n", err.Error())
+			fmt.Println("failed to receive response.", err.Error())
 			return
 		}
 
-		switch respH.CmdResult {
+		switch response.CmdResult {
 		case proto.File:
-			output = append(output, RemoteFile{Name: respH.FileName, Size: int64(respH.Size)})
+			output = append(output, RemoteFile{Name: response.FileName, Size: response.Size})
 			continue
 		case proto.ClientError:
-			fmt.Printf("there is a client error: %s \n", respH.Message)
+			fmt.Printf("there is a client error: %s \n", response.Message)
 			return
 		case proto.ServerError:
-			fmt.Printf("server failed to respond. message: %s \n", respH.Message)
+			fmt.Printf("server failed to respond. message: %s \n", response.Message)
 			return
 		case proto.Done:
 		default:
-			fmt.Printf("unexpected response cmdResult=%d \n", respH.CmdResult)
+			fmt.Printf("unexpected response cmdResult=%d \n", response.CmdResult)
 			return
 		}
 

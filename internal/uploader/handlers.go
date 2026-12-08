@@ -24,7 +24,7 @@ func (s *UploadServer) listSharedFiles(w *bufio.Writer) error {
 
 	type item struct {
 		name string
-		size int64
+		size uint64
 	}
 
 	var files []item
@@ -42,24 +42,21 @@ func (s *UploadServer) listSharedFiles(w *bufio.Writer) error {
 			continue
 		}
 
-		files = append(files, item{e.Name(), info.Size()})
+		files = append(files, item{e.Name(), uint64(info.Size())})
 	}
 
 	sort.Slice(files, func(i, j int) bool { return files[i].name < files[j].name })
 	for _, f := range files {
-		if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.File, 0, uint64(f.size), f.name, "")); err != nil {
-			log.Println("[ERROR] failed to send CFTP Header (CmdResult=File):", err.Error())
+		if err := proto.WriteHeader(
+			w, proto.NewHeader(proto.CmdNA, proto.File, 0, f.size, f.name, ""),
+		); err != nil {
+			log.Printf("[ERROR] error writing CFTP Header (CmdResult=%s): %s \n", proto.File, err.Error())
 			return ErrSendingListOfSharedFiles
 		}
 	}
 
-	if err := proto.Send(w, proto.NewCFTPHeader(proto.CmdNA, proto.Done, 0, 0, "", "")); err != nil {
-		log.Println("[ERROR] failed to send CFTP Header (CmdResult=Done):", err.Error())
-		return ErrSendingListOfSharedFiles
-	}
-
-	if err := w.Flush(); err != nil {
-		log.Println("[ERROR] failed to flush writer (for listing shared files):", err.Error())
+	if err := sendResponse(w, proto.NewHeader(proto.CmdNA, proto.Done, 0, 0, "", "")); err != nil {
+		log.Println("[ERROR] failed to send response.", err.Error())
 		return ErrSendingListOfSharedFiles
 	}
 

@@ -135,13 +135,12 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 		}
 
 		// 1. read and parse CFTP request Header
-		requestH, err := proto.Recv(reader)
+		requestH, err := receiveRequest(reader)
 		if err != nil {
-			if err == io.EOF {
-				return
+			if err != io.EOF {
+				log.Println("failed to receive request.", err.Error())
 			}
 
-			log.Println("failed to receive/parse CFTP Header:", err.Error())
 			return
 		}
 

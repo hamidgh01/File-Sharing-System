@@ -96,7 +96,7 @@ func (s *StateStore) Upsert(state DownloadState) error {
 		state.TotalSize,
 		state.Downloaded,
 		state.Status,
-		state.LastModified.Unix(),
+		time.Now().Unix(),
 	)
 
 	return err
