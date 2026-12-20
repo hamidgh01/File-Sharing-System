@@ -76,7 +76,13 @@ func (s *UploadServer) ListenAndServe() {
 
 			log.Println("accepted connection from:", conn.RemoteAddr().String())
 			s.wg.Add(1)
-			go s.handleConn(conn)
+
+			tcpConn, ok := conn.(*net.TCPConn)
+			if !ok {
+				log.Panicln("accepted non-tcp connection")
+			}
+
+			go s.handleConn(tcpConn)
 		}
 	}()
 
@@ -116,7 +122,7 @@ func (s *UploadServer) shutdown() {
 	}
 }
 
-func (s *UploadServer) handleConn(conn net.Conn) {
+func (s *UploadServer) handleConn(conn *net.TCPConn) {
 
 	defer func() {
 		conn.Close()
@@ -135,7 +141,7 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 		}
 
 		// 1. read and parse CFTP request Header
-		requestH, err := receiveRequest(reader)
+		request, err := receiveRequest(reader)
 		if err != nil {
 			if err != io.EOF {
 				log.Println("failed to receive request.", err.Error())
@@ -147,19 +153,19 @@ func (s *UploadServer) handleConn(conn net.Conn) {
 		var operationErr error
 
 		// 2. respond to received CFTP request properly
-		switch requestH.Cmd {
-		case proto.CmdStartDL:
+		switch request.RequestCmd {
+		case proto.StartDownloadReq:
 			fmt.Println("----> handle starting download <----")
-		case proto.CmdPauseDL:
+		case proto.PauseDownloadReq:
 			fmt.Println("----> handle pausing download <----")
-		case proto.CmdResumeDL:
+		case proto.ResumeDownloadReq:
 			fmt.Println("----> handle resuming download <----")
-		case proto.CmdListFiles:
+		case proto.ListFilesReq:
 			operationErr = s.listSharedFiles(writer)
 		default:
 			s.sendClientError(
 				writer,
-				fmt.Sprintf("requested command is not supported (cmd=%d)", requestH.Cmd),
+				fmt.Sprintf("requested command is not supported (RequestCmd=%s)", request.RequestCmd),
 			)
 		}
 

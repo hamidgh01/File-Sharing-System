@@ -17,14 +17,14 @@ func (s *UploadServer) sendServerError(w *bufio.Writer, err error) {
 	sendErrorReport(w, proto.ServerError, err.Error())
 }
 
-func sendErrorReport(w *bufio.Writer, cmdRes proto.CommandResult, msg string) {
-	err := sendResponse(w, proto.NewHeader(proto.CmdNA, cmdRes, 0, 0, "", msg))
+func sendErrorReport(w *bufio.Writer, respType proto.ResponseType, msg string) {
+	err := sendResponse(w, proto.NewCFTPFrame(proto.ReqNA, respType, 0, 0, "", []byte(msg)))
 	if err != nil {
 		forceCloseAllConnectionsAndShutdown(err)
 		return
 	}
 
-	switch cmdRes {
+	switch respType {
 	case proto.ClientError:
 		log.Println("[INFO] client error sent successfully")
 	case proto.ServerError:

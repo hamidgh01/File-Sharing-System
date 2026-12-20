@@ -22,12 +22,7 @@ func (s *UploadServer) listSharedFiles(w *bufio.Writer) error {
 		return ErrSendingListOfSharedFiles
 	}
 
-	type item struct {
-		name string
-		size uint64
-	}
-
-	var files []item
+	var files []proto.FileEntry
 	for _, e := range entries {
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
@@ -42,20 +37,18 @@ func (s *UploadServer) listSharedFiles(w *bufio.Writer) error {
 			continue
 		}
 
-		files = append(files, item{e.Name(), uint64(info.Size())})
+		files = append(files, proto.FileEntry{Name: e.Name(), Size: info.Size()})
 	}
 
-	sort.Slice(files, func(i, j int) bool { return files[i].name < files[j].name })
-	for _, f := range files {
-		if err := proto.WriteHeader(
-			w, proto.NewHeader(proto.CmdNA, proto.File, 0, f.size, f.name, ""),
-		); err != nil {
-			log.Printf("[ERROR] error writing CFTP Header (CmdResult=%s): %s \n", proto.File, err.Error())
-			return ErrSendingListOfSharedFiles
-		}
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	payload, err := proto.EncodeFileEntries(files)
+	if err != nil {
+		log.Println("[ERROR]", err.Error())
+		return ErrSendingListOfSharedFiles
 	}
 
-	if err := sendResponse(w, proto.NewHeader(proto.CmdNA, proto.Done, 0, 0, "", "")); err != nil {
+	response := proto.NewCFTPFrame(proto.ReqNA, proto.FilesList, 0, 0, "", payload)
+	if err := sendResponse(w, response); err != nil {
 		log.Println("[ERROR] failed to send response.", err.Error())
 		return ErrSendingListOfSharedFiles
 	}

@@ -22,9 +22,9 @@ func disconnect(conn net.Conn) {
 	_ = conn.Close()
 }
 
-func sendRequest(w *bufio.Writer, h proto.Header) error {
-	if err := proto.WriteHeader(w, h); err != nil {
-		return fmt.Errorf("error writing CFTP Header: %w", err)
+func sendRequest(w *bufio.Writer, frame proto.CFTPFrame) error {
+	if err := proto.WriteFrame(w, frame); err != nil {
+		return fmt.Errorf("error writing CFTP frame: %w", err)
 	}
 
 	if err := w.Flush(); err != nil {
@@ -34,10 +34,10 @@ func sendRequest(w *bufio.Writer, h proto.Header) error {
 	return nil
 }
 
-func receiveResponse(r *bufio.Reader) (proto.Header, error) {
-	response, err := proto.ParseHeader(r)
+func receiveResponse(r *bufio.Reader) (proto.CFTPFrame, error) {
+	response, err := proto.ParseFrame(r)
 	if err != nil {
-		return response, fmt.Errorf("error parsing CFTP Header: %w", err)
+		return response, fmt.Errorf("error parsing CFTP frame: %w", err)
 	}
 
 	return response, nil

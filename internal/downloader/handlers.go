@@ -110,13 +110,12 @@ func (dlEngine *DownloaderEngine) removeDownloads(args []string) {
 			return
 		}
 
-		var idInt int
-		idInt, err = strconv.Atoi(args[1])
+		id, err := strconv.ParseInt(args[1], 10, 64)
 		if err != nil {
 			fmt.Printf("'%s' can't be an id. please enter a valid integer as id\n", args[1])
 			return
 		}
-		err = dlEngine.stateDB.Delete(idInt)
+		err = dlEngine.stateDB.Delete(id)
 
 	default:
 		fmt.Printf("wrong usage. invalid flag for rm: %s \ntype 'help' for more details\n", args[0])
@@ -130,11 +129,6 @@ func (dlEngine *DownloaderEngine) removeDownloads(args []string) {
 	}
 }
 
-type RemoteFile struct {
-	Name string
-	Size uint64
-}
-
 func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
 	reader, writer, conn, err := connect(addr)
 	if err != nil {
@@ -143,40 +137,38 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
 	}
 	defer disconnect(conn)
 
-	request := proto.NewHeader(proto.CmdListFiles, proto.ResNA, 0, 0, "", "")
+	request := proto.NewCFTPFrame(proto.ListFilesReq, proto.RespNA, 0, 0, "", nil)
 	if err := sendRequest(writer, request); err != nil {
 		fmt.Println("failed to send request.", err.Error())
 		return
 	}
 
-	var output []RemoteFile
-	for {
-		response, err := receiveResponse(reader)
-		if err != nil {
-			fmt.Println("failed to receive response.", err.Error())
-			return
-		}
-
-		switch response.CmdResult {
-		case proto.File:
-			output = append(output, RemoteFile{Name: response.FileName, Size: response.Size})
-			continue
-		case proto.ClientError:
-			fmt.Printf("there is a client error: %s \n", response.Message)
-			return
-		case proto.ServerError:
-			fmt.Printf("server failed to respond. message: %s \n", response.Message)
-			return
-		case proto.Done:
-		default:
-			fmt.Printf("unexpected response cmdResult=%d \n", response.CmdResult)
-			return
-		}
-
-		break
+	response, err := receiveResponse(reader)
+	if err != nil {
+		fmt.Println("failed to receive response.", err.Error())
+		return
 	}
 
-	for _, file := range output {
+	switch response.ResponseType {
+	case proto.FilesList:
+	case proto.ClientError:
+		fmt.Printf("there is a client error: %s \n", response.Payload)
+		return
+	case proto.ServerError:
+		fmt.Printf("server failed to respond. message: %s \n", response.Payload)
+		return
+	default:
+		fmt.Printf("unexpected response type: %s \n", response.ResponseType)
+		return
+	}
+
+	files, err := proto.DecodeToFileEntries(response.Payload)
+	if err != nil {
+		fmt.Println(err.Error())
+		return
+	}
+
+	for _, file := range files {
 		fmt.Printf("%-40s %d bytes\n", file.Name, file.Size)
 	}
 }

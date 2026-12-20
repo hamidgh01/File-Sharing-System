@@ -22,7 +22,7 @@ const (
 )
 
 type DownloadState struct {
-	ID           int
+	ID           int64
 	FileName     string
 	HostAddr     string
 	TotalSize    uint64
@@ -79,11 +79,11 @@ func (s *StateStore) Close() {
 	_ = s.db.Close()
 }
 
-func (s *StateStore) Upsert(state DownloadState) error {
+func (s *StateStore) Upsert(state DownloadState) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, err := s.db.Exec(
+	result, err := s.db.Exec(
 		`INSERT INTO download_states (file_name, host_addr, total_size, downloaded, status, last_modified)
 		VALUES(?, ?, ?, ?, ?, ?)
 		ON CONFLICT(file_name, host_addr) DO UPDATE SET
@@ -99,10 +99,14 @@ func (s *StateStore) Upsert(state DownloadState) error {
 		time.Now().Unix(),
 	)
 
-	return err
+	if err != nil {
+		return 0, err
+	}
+
+	return result.LastInsertId()
 }
 
-func (s *StateStore) Get(id int) (DownloadState, error) {
+func (s *StateStore) Get(id int64) (DownloadState, error) {
 	var dlState DownloadState
 	var unixTime int64
 
@@ -205,7 +209,7 @@ func (s *StateStore) GetList(status ...status) ([]DownloadState, error) {
 	return dlStateList, rows.Err()
 }
 
-func (s *StateStore) Delete(id int) error {
+func (s *StateStore) Delete(id int64) error {
 	s.mu.Lock()
 	result, err := s.db.Exec("DELETE FROM download_states WHERE id=?", id)
 	s.mu.Unlock()
