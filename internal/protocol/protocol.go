@@ -17,7 +17,7 @@ const (
 type RequestCommand uint8
 
 const (
-	ReqNA RequestCommand = iota // request not applicable
+	ReqNA RequestCommand = iota // RequestCommand not applicable
 	StartDownloadReq
 	PauseDownloadReq
 	ResumeDownloadReq
@@ -44,7 +44,7 @@ func (c RequestCommand) String() string {
 type ResponseType uint8
 
 const (
-	RespNA ResponseType = iota // response not applicable
+	RespNA ResponseType = iota // ResponseType not applicable
 	Ready
 	FilesList
 	FileContent
