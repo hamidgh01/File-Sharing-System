@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	proto "github.com/hamidgh01/File-Sharing-System/internal/protocol"
 	store "github.com/hamidgh01/File-Sharing-System/internal/state_store"
@@ -130,22 +131,20 @@ func (dlEngine *DownloaderEngine) removeDownloads(args []string) {
 }
 
 func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
-	reader, writer, conn, err := connect(addr)
+	tcpConn, err := connect(addr)
 	if err != nil {
 		fmt.Println(err.Error())
 		return
 	}
-	defer disconnect(conn)
+	defer disconnect(tcpConn)
+
+	tcpConn.SetDeadline(time.Now().Add(10 * time.Second)) // ToDo: needs `--wait-for` flag
+	// ToDo: also implement retry mechanism (needs `--max-retries` flag)
 
 	request := proto.NewCFTPFrame(proto.ListFilesReq, proto.RespNA, 0, 0, "", nil)
-	if err := sendRequest(writer, request); err != nil {
-		fmt.Println("failed to send request.", err.Error())
-		return
-	}
-
-	response, err := receiveResponse(reader)
+	response, err := sendRequestAndGetResponse(tcpConn, request)
 	if err != nil {
-		fmt.Println("failed to receive response.", err.Error())
+		fmt.Println(err.Error())
 		return
 	}
 
