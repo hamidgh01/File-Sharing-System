@@ -20,23 +20,28 @@ import (
 type UploadServer struct {
 	host            string
 	port            int
-	transferBufSize int // per packet
+	transferBufSize int // per frame
 	sharedFilesDir  string
 
-	listener net.Listener
-	wg       sync.WaitGroup
+	listener        net.Listener
+	connManager     *ConnectionManager
+	connIdleTimeout time.Duration
+	wg              sync.WaitGroup
 
-	// it is used to close `listener` when shutdown signal received
-	shutdownNotification chan struct{}
+	shutdownNotification     chan struct{}
+	gracefulShutdownDeadline time.Duration
 }
 
 func NewUploadServer(host string, port int, cfg config.Config) *UploadServer {
 	return &UploadServer{
-		host:                 host,
-		port:                 port,
-		transferBufSize:      cfg.TransferBufSizeKB << 10, // kilobyte to byte
-		sharedFilesDir:       cfg.SharedFilesDir,
-		shutdownNotification: make(chan struct{}),
+		host:                     host,
+		port:                     port,
+		transferBufSize:          cfg.TransferBufSizeKB << 10, // kilobyte to byte
+		sharedFilesDir:           cfg.SharedFilesDir,
+		connManager:              NewConnectionManager(),
+		connIdleTimeout:          time.Duration(cfg.ConnectionIdleTimeoutSeconds) * time.Second,
+		shutdownNotification:     make(chan struct{}),
+		gracefulShutdownDeadline: time.Duration(cfg.GracefulShutdownDeadlineSeconds) * time.Second,
 	}
 }
 
@@ -74,14 +79,13 @@ func (s *UploadServer) ListenAndServe() {
 				continue
 			}
 
-			log.Println("accepted connection from:", conn.RemoteAddr().String())
-			s.wg.Add(1)
-
 			tcpConn, ok := conn.(*net.TCPConn)
 			if !ok {
 				log.Panicln("accepted non-tcp connection")
 			}
 
+			log.Println("accepted connection from:", conn.RemoteAddr().String())
+			s.wg.Add(1)
 			go s.handleConn(tcpConn)
 		}
 	}()
@@ -116,15 +120,18 @@ func (s *UploadServer) shutdown() {
 	case <-done:
 		log.Println("all connections closed")
 		log.Println("server shutdown gracefully!")
-	case <-time.After(10 * time.Second):
+	case <-time.After(s.gracefulShutdownDeadline):
 		log.Println("shutdown timeout reached, forcing exit...")
 		log.Println("server shutdown!")
 	}
 }
 
 func (s *UploadServer) handleConn(conn *net.TCPConn) {
+	client := s.connManager.Register(conn)
 
+	// final cleanups
 	defer func() {
+		s.connManager.Unregister(client.ID)
 		conn.Close()
 		s.wg.Done()
 		log.Printf("closed connection from: '%s'\n", conn.RemoteAddr().String())
@@ -132,6 +139,10 @@ func (s *UploadServer) handleConn(conn *net.TCPConn) {
 
 	reader := bufio.NewReader(conn)
 	writer := bufio.NewWriter(conn)
+
+	// ReadDeadline here, acts as idle deadline...
+	// it will be removed after first successful Read()
+	conn.SetReadDeadline(time.Now().Add(s.connIdleTimeout))
 
 	for {
 		select {
@@ -149,6 +160,9 @@ func (s *UploadServer) handleConn(conn *net.TCPConn) {
 
 			return
 		}
+
+		// idle mode passed -> remove deadline
+		conn.SetReadDeadline(time.Time{})
 
 		var operationErr error
 

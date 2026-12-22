@@ -7,10 +7,13 @@ import (
 )
 
 type Config struct {
-	SharedFilesDir    string `yaml:"shared_files_dir"`
-	DownloadDir       string `yaml:"download_dir"`
-	TransferBufSizeKB int    `yaml:"transfer_buf_size_kb"`
-	StateStorePath    string `yaml:"state_store_path"`
+	SharedFilesDir string `yaml:"shared_files_dir"`
+	DownloadDir    string `yaml:"download_dir"`
+	StateStorePath string `yaml:"state_store_path"`
+
+	TransferBufSizeKB               int `yaml:"transfer_buf_size_kb"`
+	GracefulShutdownDeadlineSeconds int `yaml:"graceful_shutdown_deadline_seconds"`
+	ConnectionIdleTimeoutSeconds    int `yaml:"connection_idle_timeout_seconds"`
 }
 
 func Load(path string) (Config, error) {
@@ -24,7 +27,7 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 
-	// ToDo: add validation for all 4 fields
+	// ToDo: add validation for all fields
 
 	return cfg, nil
 }

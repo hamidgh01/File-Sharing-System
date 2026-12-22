@@ -45,6 +45,8 @@
 
 ## CFTP (custom pseudo-FTP protocol) Overview
 
+[source code reference](./internal/protocol/protocol.go)
+
 **CFTP** is a simple binary protocol, designed specifically for this **File-Sharing-System** (to structure communication between Downloader Engine and Uploader Server)
 
 It has a hybrid framing format (a combinations of **Fixed-Sized** and **Length-Prefixed** framing)
@@ -96,8 +98,8 @@ FNL: FileNameLength
 
 - `MAGIC`: protocol name
 - `Version`: protocol version
-- `RequestCmd`: specifies the command a Downloader-Engine asks an Upload-Server to run (see: [List of Request Commands + Descriptions](#list-of-request-commands-requestcmd--descriptions))
-- `ResponseType`: represents the type of the response, sent by an Upload-Server (received by a Downloader-Engine) (see: [List of Response Types (*ResponseType*) + Descriptions](#list-of-response-types-responsetype--descriptions))
+- `RequestCmd`: specifies the command a Downloader-Engine asks an Upload-Server to run (see: [List of Request Commands + Descriptions](#list-of-request-commands-requestcmd--descriptions-))
+- `ResponseType`: represents the type of the response, sent by an Upload-Server (received by a Downloader-Engine) (see: [List of Response Types (*ResponseType*) + Descriptions](#list-of-response-types-responsetype--descriptions-))
 - `FileNameLength`: length of the `FileName` field
 - `FileSize`: size of the file (is going to be transferred / is transferring / is requested to be downloaded)
 - `Offset`: byte position (in the file content), to seek and resume transferring/downloading process from
