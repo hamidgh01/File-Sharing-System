@@ -2,30 +2,44 @@ package downloader
 
 import (
 	"bufio"
+	"context"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hamidgh01/File-Sharing-System/config"
 	store "github.com/hamidgh01/File-Sharing-System/internal/state_store"
 )
 
+type cancelChannel chan struct{}
+
 type DownloaderEngine struct {
 	downloadDir string
 	stateDB     *store.StateStore
 
-	mu sync.Mutex
+	mu               sync.Mutex
+	runningDownloads map[int64]cancelChannel
+	baseCtx          context.Context
+
+	reportDLProgressEvery time.Duration
 }
 
 func NewDownloaderEngine(cfg config.Config, stateStore *store.StateStore) *DownloaderEngine {
-	return &DownloaderEngine{downloadDir: cfg.DownloadDir, stateDB: stateStore}
+	return &DownloaderEngine{
+		downloadDir:           cfg.DownloadDir,
+		stateDB:               stateStore,
+		runningDownloads:      make(map[int64]cancelChannel),
+		baseCtx:               context.Background(),
+		reportDLProgressEvery: time.Duration(cfg.ReportDownloadProgressEveryMS) * time.Millisecond,
+	}
 }
 
 func (dlEngine *DownloaderEngine) Lunch() {
 	if err := os.MkdirAll(dlEngine.downloadDir, 0755); err != nil {
-		log.Fatalf("mkdir failed: %s", err.Error())
+		fmt.Println("mkdir failed:", err.Error())
+		os.Exit(1)
 	}
 
 	fmt.Println("Downloader-Engine.\ntype 'help' for commands")
@@ -72,14 +86,29 @@ func (dlEngine *DownloaderEngine) Lunch() {
 			}
 			dlEngine.listAccessibleRemoteFiles(parts[1])
 
-		case "download", "resume":
-			fmt.Println("handle (start/resume) downloading files")
+		case "download":
+			if len(parts) < 3 {
+				fmt.Println("usage: download <host:port> <filename> (e.g. download 127.0.0.1:9000 my_video.mp4)")
+				continue
+			}
+			dlEngine.startDownload(parts[1], parts[2])
+
+		case "resume":
+			if len(parts) != 2 {
+				fmt.Println("usage: resume <id> (e.g. resume 1236)")
+				continue
+			}
+			dlEngine.resumeDownload(parts[1])
 
 		case "stop", "pause":
-			fmt.Println("handle stopping/pausing downloads")
+			if len(parts) != 2 {
+				fmt.Println("usage: pause/stop <id> (e.g. pause 631 / stop 7825)")
+				continue
+			}
+			dlEngine.stopDownload(parts[1])
 
 		case "quit", "exit", "q":
-			log.Println("exited from Downloader Engine")
+			fmt.Println("exited from Downloader Engine")
 			return
 
 		default:
@@ -88,6 +117,6 @@ func (dlEngine *DownloaderEngine) Lunch() {
 	}
 
 	if err := input.Err(); err != nil {
-		log.Println("scanner error:", err.Error())
+		fmt.Println("scanner error:", err.Error())
 	}
 }

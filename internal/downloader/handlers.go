@@ -1,9 +1,11 @@
 package downloader
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -79,8 +81,14 @@ func (dlEngine *DownloaderEngine) listDownloads(flag string) {
 			percent = float64(st.Downloaded) * 100 / float64(st.TotalSize)
 		}
 		fmt.Printf(
-			"%-8d %-30s %-22s %6.1f%%  (%d/%d)  [%s]\n",
-			st.ID, st.FileName, st.HostAddr, percent, st.Downloaded, st.TotalSize, st.Status,
+			"%-8d %-30s %-22s %6.1f%%  (%s / %s)  [%s]\n",
+			st.ID,
+			st.FileName,
+			st.HostAddr,
+			percent,
+			humanReadable(st.Downloaded),
+			humanReadable(st.TotalSize),
+			st.Status,
 		)
 	}
 }
@@ -168,8 +176,180 @@ func (dlEngine *DownloaderEngine) listAccessibleRemoteFiles(addr string) {
 	}
 
 	for _, file := range files {
-		fmt.Printf("%-40s %d bytes\n", file.Name, file.Size)
+		fmt.Printf("%-50s %s\n", file.Name, humanReadable(file.Size))
 	}
+}
+
+func (dlEngine *DownloaderEngine) startDownload(hostAddr, fileName string) {
+	stateExist, downloadState, err := dlEngine.stateDB.GetIfExist(fileName, hostAddr)
+	if err != nil {
+		fmt.Println("database error:", err.Error())
+		return
+	}
+
+	if stateExist {
+		switch downloadState.Status {
+		case store.StatusCompleted:
+			if sure := askForSure(fmt.Sprintf(
+				"'%s' from '%s' is completely downloaded before. do you want to download same file again? [y,N] ",
+				fileName, hostAddr,
+			)); !sure {
+				return
+			}
+		case store.StatusDownloading:
+			fmt.Printf(
+				"'%s' from '%s' is downloading now.\nGuide: enter 'ls -d' to see downloading files\n",
+				fileName, hostAddr,
+			)
+			return
+		case store.StatusPaused:
+			fmt.Printf(
+				"part of '%s' from '%s' has already been downloaded (and it is paused now).\n",
+				fileName, hostAddr,
+			)
+			fmt.Println("Guide: enter 'ls -p' to see paused downloads")
+			fmt.Printf("Guide: enter 'resume %d' to resume downloading the file\n", downloadState.ID)
+			return
+		}
+	}
+
+	tcpConn, err := connect(hostAddr)
+	if err != nil {
+		fmt.Println(err.Error())
+		return
+	}
+	defer disconnect(tcpConn)
+
+	DownloadRequest := proto.NewCFTPFrame(proto.StartDownloadReq, proto.RespNA, 0, 0, fileName, nil)
+	response, err := sendRequestAndGetResponse(tcpConn, DownloadRequest)
+	if err != nil {
+		fmt.Println(err.Error())
+		return
+	}
+
+	switch response.ResponseType {
+	case proto.Ready:
+	case proto.ClientError:
+		fmt.Printf("there is a client error: %s \n", response.Payload)
+		return
+	case proto.ServerError:
+		fmt.Printf("server failed to respond. message: %s \n", response.Payload)
+		return
+	default:
+		fmt.Printf("unexpected response type: %s \n", response.ResponseType)
+		return
+	}
+
+	safeFileName := response.FileName
+	totalFileSize := response.FileSize
+
+	partName := filepath.Join(dlEngine.downloadDir, safeFileName+".part")
+	finalName := filepath.Join(dlEngine.downloadDir, safeFileName)
+
+	filePart, err := os.OpenFile(partName, os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		fmt.Printf("error opening file (path: '%s'): %s \n", partName, err.Error())
+		return
+	}
+	defer filePart.Close()
+
+	stateID, err := dlEngine.stateDB.Upsert(store.DownloadState{
+		FileName:   safeFileName,
+		HostAddr:   hostAddr,
+		TotalSize:  totalFileSize,
+		Downloaded: 0,
+		Status:     store.StatusDownloading,
+	})
+	if err != nil {
+		fmt.Printf("failed to start downloading '%s'.\ndb error: %s \n", safeFileName, err.Error())
+		return
+	}
+
+	recorder := &ProgressRecorder{
+		w:           filePart,
+		fileName:    safeFileName,
+		total:       totalFileSize,
+		downloaded:  0,
+		reportEvery: dlEngine.reportDLProgressEvery,
+	}
+	ctx, cancel := context.WithCancel(dlEngine.baseCtx)
+	done := make(chan error, 1)
+	go func() {
+		err := receiveDataFrames(ctx, tcpConn, recorder)
+		done <- err
+	}()
+
+	cancelChan := make(cancelChannel)
+	dlEngine.mu.Lock()
+	dlEngine.runningDownloads[stateID] = cancelChan
+	dlEngine.mu.Unlock()
+
+	syncFileAndPersistState := func(downloaded uint64) {
+		filePart.Sync()
+		dlEngine.stateDB.Upsert(store.DownloadState{
+			FileName:   safeFileName,
+			HostAddr:   hostAddr,
+			TotalSize:  totalFileSize,
+			Downloaded: downloaded,
+			Status:     store.StatusPaused,
+		})
+
+		fmt.Printf(
+			"paused downloading '%s'\ntotal size: %s / downloaded: %s\n",
+			safeFileName, humanReadable(totalFileSize), humanReadable(downloaded),
+		)
+	}
+
+	select {
+	case err := <-done:
+		cancel()
+		tcpConn.Close()
+		if err != nil {
+			fmt.Printf("error downloading file: %s \n", err.Error())
+			syncFileAndPersistState(recorder.downloaded)
+			return
+		}
+
+	case <-cancelChan:
+		cancel()
+		tcpConn.Close()
+		syncFileAndPersistState(recorder.downloaded)
+		return
+	}
+
+	filePart.Sync()
+	downloadedInfo, _ := filePart.Stat()
+
+	if downloadedInfo.Size() != int64(totalFileSize) {
+		fmt.Println("⚠️⚠️⚠️ there's a BUG in the downloader-engine.")
+		fmt.Printf("downloading process of '%s' is completed with 'nil' error! but there are some inconsistencies:\n", partName)
+		fmt.Println("   total size          : ", totalFileSize)
+		fmt.Println("   recorder.downloaded : ", recorder.downloaded)
+		fmt.Println("   FileInfo.Size()     : ", downloadedInfo.Size())
+
+		fmt.Println("\ndownload status will be set to paused, with current file size.")
+		syncFileAndPersistState(uint64(downloadedInfo.Size()))
+		return
+	}
+
+	os.Rename(partName, finalName)
+	fmt.Printf("download completed: '%s' (%s) \n", finalName, humanReadable(totalFileSize))
+	dlEngine.stateDB.Upsert(store.DownloadState{
+		FileName:   safeFileName,
+		HostAddr:   hostAddr,
+		TotalSize:  totalFileSize,
+		Downloaded: uint64(downloadedInfo.Size()),
+		Status:     store.StatusCompleted,
+	})
+	// ToDo: dlEngine.stateDB.update using stateID (make status completed)
+}
+
+func (dlEngine *DownloaderEngine) resumeDownload(id string) {
+	// to implement
+}
+
+func (dlEngine *DownloaderEngine) stopDownload(id string) {
+	// to implement
 }
 
 // --------------------------------------------
@@ -185,4 +365,27 @@ func askForSure(question string) bool {
 	}
 
 	return false
+}
+
+type number interface {
+	int | uint | int32 | uint32 | int64 | uint64
+}
+
+const (
+	KB = 1 << 10
+	MB = 1 << 20
+	GB = 1 << 30
+)
+
+func humanReadable[N number](fileSize N) string {
+	switch {
+	case fileSize <= KB:
+		return fmt.Sprintf("%d Bytes", fileSize)
+	case fileSize <= MB:
+		return fmt.Sprintf("%.2f KB", float64(fileSize)/(1<<10))
+	case fileSize <= GB:
+		return fmt.Sprintf("%.2f MB", float64(fileSize)/(1<<20))
+	default: // fileSize >= GB
+		return fmt.Sprintf("%.2f GB", float64(fileSize)/(1<<30))
+	}
 }

@@ -11,9 +11,11 @@ type Config struct {
 	DownloadDir    string `yaml:"download_dir"`
 	StateStorePath string `yaml:"state_store_path"`
 
-	TransferBufSizeKB               int `yaml:"transfer_buf_size_kb"`
-	GracefulShutdownDeadlineSeconds int `yaml:"graceful_shutdown_deadline_seconds"`
-	ConnectionIdleTimeoutSeconds    int `yaml:"connection_idle_timeout_seconds"`
+	ReportDownloadProgressEveryMS int `yaml:"report_download_progress_every__milliseconds"`
+
+	MaximumDataFramePayloadSizeKB   int `yaml:"max_data_frame_payload_size__kb"`
+	GracefulShutdownDeadlineSeconds int `yaml:"graceful_shutdown_deadline__seconds"`
+	ConnectionIdleTimeoutSeconds    int `yaml:"connection_idle_timeout__seconds"`
 }
 
 func Load(path string) (Config, error) {

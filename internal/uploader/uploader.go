@@ -2,6 +2,7 @@ package uploader
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -18,11 +19,12 @@ import (
 )
 
 type UploadServer struct {
-	host            string
-	port            int
-	transferBufSize int // per frame
-	sharedFilesDir  string
+	host                    string
+	port                    int
+	maxDataFramePayloadSize int
+	sharedFilesDir          string
 
+	baseCtx         context.Context
 	listener        net.Listener
 	connManager     *ConnectionManager
 	connIdleTimeout time.Duration
@@ -36,8 +38,9 @@ func NewUploadServer(host string, port int, cfg config.Config) *UploadServer {
 	return &UploadServer{
 		host:                     host,
 		port:                     port,
-		transferBufSize:          cfg.TransferBufSizeKB << 10, // kilobyte to byte
+		maxDataFramePayloadSize:  cfg.MaximumDataFramePayloadSizeKB << 10, // kilobyte to byte
 		sharedFilesDir:           cfg.SharedFilesDir,
+		baseCtx:                  context.Background(),
 		connManager:              NewConnectionManager(),
 		connIdleTimeout:          time.Duration(cfg.ConnectionIdleTimeoutSeconds) * time.Second,
 		shutdownNotification:     make(chan struct{}),
@@ -140,16 +143,16 @@ func (s *UploadServer) handleConn(conn *net.TCPConn) {
 	reader := bufio.NewReader(conn)
 	writer := bufio.NewWriter(conn)
 
-	// ReadDeadline here, acts as idle deadline...
-	// it will be removed after first successful Read()
-	conn.SetReadDeadline(time.Now().Add(s.connIdleTimeout))
-
 	for {
 		select {
 		case <-s.shutdownNotification:
 			return
 		default:
 		}
+
+		// ReadDeadline here, acts as idle deadline...
+		// it will be removed after first successful Read()
+		conn.SetReadDeadline(time.Now().Add(s.connIdleTimeout))
 
 		// 1. read and parse CFTP request Header
 		request, err := receiveRequest(reader)
@@ -169,12 +172,14 @@ func (s *UploadServer) handleConn(conn *net.TCPConn) {
 		// 2. respond to received CFTP request properly
 		switch request.RequestCmd {
 		case proto.StartDownloadReq:
-			fmt.Println("----> handle starting download <----")
+			log.Printf("[INFO] '%s' requested: start downloading '%s' \n", client.Address, request.FileName)
+			operationErr = s.startUpload(writer, request.FileName)
 		case proto.PauseDownloadReq:
 			fmt.Println("----> handle pausing download <----")
 		case proto.ResumeDownloadReq:
 			fmt.Println("----> handle resuming download <----")
 		case proto.ListFilesReq:
+			log.Printf("[INFO] '%s' requested: list of shared files \n", client.Address)
 			operationErr = s.listSharedFiles(writer)
 		default:
 			s.sendClientError(
